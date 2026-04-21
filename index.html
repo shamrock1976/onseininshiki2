@@ -229,18 +229,6 @@
       display: none;
     }
 
-    /* iOS hint */
-    .ios-hint {
-      text-align: center;
-      font-size: 0.85rem;
-      color: var(--color-muted);
-      margin-bottom: 1rem;
-    }
-
-    .ios-hint[hidden] {
-      display: none;
-    }
-
     /* Results */
     .results-section {
       background: var(--color-surface);
@@ -355,10 +343,6 @@
       <button id="btn-stop" class="btn btn--stop" disabled>停止</button>
     </div>
 
-    <p id="ios-hint" class="ios-hint" hidden>
-      iOSでは発話が終わると自動停止します。再度「開始」を押してください。
-    </p>
-
     <div id="error-banner" class="error-banner" role="alert" hidden></div>
 
     <div class="results-section">
@@ -385,7 +369,6 @@
       const elError = document.getElementById('error-banner');
       const elList = document.getElementById('results-list');
       const elEmpty = document.getElementById('results-empty');
-      const elIosHint = document.getElementById('ios-hint');
       const elBtnClear = document.getElementById('btn-clear');
 
       const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) && !!window.webkitSpeechRecognition;
@@ -405,10 +388,6 @@
             this.showError('iOSでマイクを使用するにはHTTPS接続が必要です。');
             this.setState('ERROR');
             return;
-          }
-
-          if (isIOS) {
-            elIosHint.hidden = false;
           }
 
           elBtnStart.addEventListener('click', () => this.start());
@@ -469,18 +448,13 @@
 
         onEnd() {
           if (this.state === 'LISTENING') {
-            if (isIOS) {
-              // iOS cannot auto-restart without user gesture
+            // 認識セッションが終了したら自動的に再起動（iOS含む）
+            try {
+              this.recognition = this.createRecognition();
+              this.recognition.start();
+              // Stay in LISTENING state
+            } catch (e) {
               this.setState('IDLE');
-            } else {
-              // Desktop: seamlessly restart
-              try {
-                this.recognition = this.createRecognition();
-                this.recognition.start();
-                // Stay in LISTENING state
-              } catch (e) {
-                this.setState('IDLE');
-              }
             }
           } else if (this.state === 'STOPPING') {
             this.setState('IDLE');
