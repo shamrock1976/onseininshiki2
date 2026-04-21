@@ -1,0 +1,579 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>音声認識</title>
+  <style>
+    :root {
+      --color-primary: #2563eb;
+      --color-danger: #dc2626;
+      --color-bg: #f1f5f9;
+      --color-surface: #ffffff;
+      --color-text: #1e293b;
+      --color-muted: #94a3b8;
+      --color-border: #e2e8f0;
+      --color-listening: #16a34a;
+      --color-listening-bg: #dcfce7;
+      --radius: 0.5rem;
+      --shadow: 0 1px 3px rgba(0, 0, 0, 0.1), 0 1px 2px rgba(0, 0, 0, 0.06);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
+      background: var(--color-bg);
+      color: var(--color-text);
+      min-height: 100vh;
+      padding: 1rem;
+    }
+
+    .container {
+      max-width: 640px;
+      margin: 0 auto;
+    }
+
+    h1 {
+      font-size: 1.5rem;
+      font-weight: 700;
+      text-align: center;
+      margin: 1.5rem 0 1.25rem;
+      color: var(--color-text);
+    }
+
+    /* Status badge */
+    .status-wrap {
+      display: flex;
+      justify-content: center;
+      margin-bottom: 1.25rem;
+    }
+
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      padding: 0.35rem 0.9rem;
+      border-radius: 9999px;
+      font-size: 0.875rem;
+      font-weight: 600;
+      transition: background 0.2s, color 0.2s;
+    }
+
+    .status--idle {
+      background: #e2e8f0;
+      color: #475569;
+    }
+
+    .status--listening {
+      background: var(--color-listening-bg);
+      color: var(--color-listening);
+    }
+
+    .status--stopping {
+      background: #dbeafe;
+      color: var(--color-primary);
+    }
+
+    .status--error {
+      background: #fee2e2;
+      color: var(--color-danger);
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: currentColor;
+    }
+
+    .status--listening .status-dot {
+      animation: blink 1s step-start infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0; }
+    }
+
+    /* Mic indicator */
+    .mic-wrap {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      margin-bottom: 1.5rem;
+      height: 80px;
+    }
+
+    .mic-indicator {
+      position: relative;
+      width: 64px;
+      height: 64px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .mic-pulse {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: var(--color-listening);
+      opacity: 0;
+    }
+
+    .mic-indicator[data-active] .mic-pulse {
+      animation: pulse 1.5s ease-out infinite;
+    }
+
+    @keyframes pulse {
+      0% { transform: scale(1); opacity: 0.5; }
+      100% { transform: scale(2); opacity: 0; }
+    }
+
+    .mic-icon {
+      position: relative;
+      z-index: 1;
+      width: 56px;
+      height: 56px;
+      border-radius: 50%;
+      background: var(--color-surface);
+      border: 2px solid var(--color-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: border-color 0.2s, background 0.2s;
+      box-shadow: var(--shadow);
+    }
+
+    .mic-indicator[data-active] .mic-icon {
+      border-color: var(--color-listening);
+      background: var(--color-listening-bg);
+    }
+
+    .mic-icon svg {
+      width: 28px;
+      height: 28px;
+      fill: var(--color-muted);
+      transition: fill 0.2s;
+    }
+
+    .mic-indicator[data-active] .mic-icon svg {
+      fill: var(--color-listening);
+    }
+
+    /* Controls */
+    .controls {
+      display: flex;
+      gap: 0.75rem;
+      margin-bottom: 1.25rem;
+    }
+
+    .btn {
+      flex: 1;
+      padding: 0.75rem 1rem;
+      border: none;
+      border-radius: var(--radius);
+      font-size: 1rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: opacity 0.15s, transform 0.1s, background 0.15s;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.97);
+    }
+
+    .btn:disabled {
+      opacity: 0.35;
+      cursor: not-allowed;
+    }
+
+    .btn--start {
+      background: var(--color-primary);
+      color: #fff;
+    }
+
+    .btn--start:hover:not(:disabled) {
+      background: #1d4ed8;
+    }
+
+    .btn--stop {
+      background: var(--color-danger);
+      color: #fff;
+    }
+
+    .btn--stop:hover:not(:disabled) {
+      background: #b91c1c;
+    }
+
+    /* Error banner */
+    .error-banner {
+      background: #fee2e2;
+      border: 1px solid #fecaca;
+      border-radius: var(--radius);
+      padding: 0.75rem 1rem;
+      font-size: 0.9rem;
+      color: #991b1b;
+      margin-bottom: 1.25rem;
+      line-height: 1.5;
+    }
+
+    .error-banner[hidden] {
+      display: none;
+    }
+
+    /* iOS hint */
+    .ios-hint {
+      text-align: center;
+      font-size: 0.85rem;
+      color: var(--color-muted);
+      margin-bottom: 1rem;
+    }
+
+    .ios-hint[hidden] {
+      display: none;
+    }
+
+    /* Results */
+    .results-section {
+      background: var(--color-surface);
+      border: 1px solid var(--color-border);
+      border-radius: var(--radius);
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+
+    .results-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--color-border);
+      background: #f8fafc;
+    }
+
+    .results-header h2 {
+      font-size: 0.9rem;
+      font-weight: 600;
+      color: #475569;
+    }
+
+    .btn-clear {
+      font-size: 0.8rem;
+      padding: 0.25rem 0.6rem;
+      border: 1px solid var(--color-border);
+      border-radius: 0.25rem;
+      background: var(--color-surface);
+      color: #64748b;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+
+    .btn-clear:hover {
+      background: #f1f5f9;
+    }
+
+    .results-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+    }
+
+    .results-list li {
+      padding: 0.75rem 1rem;
+      border-bottom: 1px solid var(--color-border);
+      font-size: 0.95rem;
+      line-height: 1.5;
+      animation: slide-in 0.2s ease;
+    }
+
+    .results-list li:last-child {
+      border-bottom: none;
+    }
+
+    .results-list .result-meta {
+      font-size: 0.75rem;
+      color: var(--color-muted);
+      margin-top: 0.2rem;
+    }
+
+    @keyframes slide-in {
+      from { opacity: 0; transform: translateY(-6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .results-empty {
+      padding: 2rem 1rem;
+      text-align: center;
+      color: var(--color-muted);
+      font-size: 0.9rem;
+    }
+
+    .results-empty[hidden] {
+      display: none;
+    }
+
+    /* Responsive */
+    @media (max-width: 480px) {
+      .controls {
+        flex-direction: column;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>音声認識</h1>
+
+    <div class="status-wrap">
+      <div id="status" class="status status--idle" aria-live="polite">
+        <span class="status-dot"></span>
+        <span id="status-text">待機中</span>
+      </div>
+    </div>
+
+    <div class="mic-wrap">
+      <div id="mic-indicator" class="mic-indicator" aria-hidden="true">
+        <div class="mic-pulse"></div>
+        <div class="mic-icon">
+          <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg">
+            <path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3zm-1 3a1 1 0 0 1 2 0v8a1 1 0 0 1-2 0V4zM19 10v2a7 7 0 0 1-14 0v-2H3v2a9 9 0 0 0 8 8.94V23h2v-2.06A9 9 0 0 0 21 12v-2h-2z"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="btn-start" class="btn btn--start">開始</button>
+      <button id="btn-stop" class="btn btn--stop" disabled>停止</button>
+    </div>
+
+    <p id="ios-hint" class="ios-hint" hidden>
+      iOSでは発話が終わると自動停止します。再度「開始」を押してください。
+    </p>
+
+    <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+    <div class="results-section">
+      <div class="results-header">
+        <h2>認識結果</h2>
+        <button id="btn-clear" class="btn-clear">クリア</button>
+      </div>
+      <ul id="results-list" class="results-list" aria-live="polite" aria-relevant="additions"></ul>
+      <p id="results-empty" class="results-empty">まだ認識結果がありません。</p>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const SpeechRecognitionAPI = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+      const elStatus = document.getElementById('status');
+      const elStatusText = document.getElementById('status-text');
+      const elMic = document.getElementById('mic-indicator');
+      const elBtnStart = document.getElementById('btn-start');
+      const elBtnStop = document.getElementById('btn-stop');
+      const elError = document.getElementById('error-banner');
+      const elList = document.getElementById('results-list');
+      const elEmpty = document.getElementById('results-empty');
+      const elIosHint = document.getElementById('ios-hint');
+      const elBtnClear = document.getElementById('btn-clear');
+
+      const isIOS = /iPhone|iPad|iPod/.test(navigator.userAgent) && !!window.webkitSpeechRecognition;
+
+      const SpeechController = {
+        recognition: null,
+        state: 'IDLE', // 'IDLE' | 'LISTENING' | 'STOPPING' | 'ERROR'
+
+        init() {
+          if (!SpeechRecognitionAPI) {
+            this.showError('このブラウザは音声認識をサポートしていません。Chrome、Edge、または Safari をご利用ください。');
+            this.setState('ERROR');
+            return;
+          }
+
+          if (isIOS && location.protocol !== 'https:' && location.hostname !== 'localhost') {
+            this.showError('iOSでマイクを使用するにはHTTPS接続が必要です。');
+            this.setState('ERROR');
+            return;
+          }
+
+          if (isIOS) {
+            elIosHint.hidden = false;
+          }
+
+          elBtnStart.addEventListener('click', () => this.start());
+          elBtnStop.addEventListener('click', () => this.stop());
+          elBtnClear.addEventListener('click', () => this.clearResults());
+
+          document.addEventListener('visibilitychange', () => {
+            if (document.hidden && this.state === 'LISTENING') {
+              this.stop();
+            }
+          });
+        },
+
+        createRecognition() {
+          const r = new SpeechRecognitionAPI();
+          r.lang = 'ja-JP';
+          r.interimResults = false;
+          r.maxAlternatives = 1;
+          r.continuous = !isIOS;
+
+          r.onresult = (e) => this.onResult(e);
+          r.onend = () => this.onEnd();
+          r.onerror = (e) => this.onError(e);
+
+          return r;
+        },
+
+        start() {
+          this.hideError();
+          this.recognition = this.createRecognition();
+          try {
+            this.recognition.start();
+            this.setState('LISTENING');
+          } catch (e) {
+            this.showError('音声認識を開始できませんでした。再度お試しください。');
+            this.setState('IDLE');
+          }
+        },
+
+        stop() {
+          if (this.state !== 'LISTENING') return;
+          this.setState('STOPPING');
+          try {
+            this.recognition.stop();
+          } catch (e) {
+            this.setState('IDLE');
+          }
+        },
+
+        onResult(event) {
+          for (let i = event.resultIndex; i < event.results.length; i++) {
+            const transcript = event.results[i][0].transcript.trim();
+            if (transcript) {
+              this.addResult(transcript);
+            }
+          }
+        },
+
+        onEnd() {
+          if (this.state === 'LISTENING') {
+            if (isIOS) {
+              // iOS cannot auto-restart without user gesture
+              this.setState('IDLE');
+            } else {
+              // Desktop: seamlessly restart
+              try {
+                this.recognition = this.createRecognition();
+                this.recognition.start();
+                // Stay in LISTENING state
+              } catch (e) {
+                this.setState('IDLE');
+              }
+            }
+          } else if (this.state === 'STOPPING') {
+            this.setState('IDLE');
+          }
+        },
+
+        onError(event) {
+          // aborted during intentional stop — expected, ignore
+          if (event.error === 'aborted' && (this.state === 'STOPPING' || this.state === 'IDLE')) {
+            return;
+          }
+          // no-speech timeout — not fatal, onend will handle
+          if (event.error === 'no-speech') {
+            return;
+          }
+
+          const messages = {
+            'not-allowed': 'マイクへのアクセスが拒否されました。ブラウザの設定でマイクの許可を確認してください。',
+            'audio-capture': 'マイクが見つかりません。デバイスにマイクが接続されているか確認してください。',
+            'network': 'ネットワークエラーが発生しました。接続を確認して再試行してください。',
+          };
+
+          const msg = messages[event.error] || '音声認識中にエラーが発生しました（' + event.error + '）。';
+          this.showError(msg);
+
+          const fatalErrors = ['not-allowed', 'audio-capture'];
+          this.setState(fatalErrors.includes(event.error) ? 'ERROR' : 'IDLE');
+        },
+
+        setState(newState) {
+          this.state = newState;
+
+          const statusMap = {
+            IDLE: { text: '待機中', cls: 'status--idle' },
+            LISTENING: { text: '認識中', cls: 'status--listening' },
+            STOPPING: { text: '停止中', cls: 'status--stopping' },
+            ERROR: { text: 'エラー', cls: 'status--error' },
+          };
+
+          const s = statusMap[newState];
+          elStatus.className = 'status ' + s.cls;
+          elStatusText.textContent = s.text;
+
+          const isListening = newState === 'LISTENING';
+          if (isListening) {
+            elMic.setAttribute('data-active', '');
+          } else {
+            elMic.removeAttribute('data-active');
+          }
+
+          elBtnStart.disabled = newState !== 'IDLE';
+          elBtnStop.disabled = newState !== 'LISTENING';
+        },
+
+        addResult(transcript) {
+          elEmpty.hidden = true;
+
+          const now = new Date();
+          const time = now.toLocaleTimeString('ja-JP', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+          const li = document.createElement('li');
+          li.innerHTML =
+            '<div>' + escapeHtml(transcript) + '</div>' +
+            '<div class="result-meta">' + time + '</div>';
+
+          elList.insertBefore(li, elList.firstChild);
+        },
+
+        clearResults() {
+          elList.innerHTML = '';
+          elEmpty.hidden = false;
+        },
+
+        showError(msg) {
+          elError.textContent = msg;
+          elError.hidden = false;
+        },
+
+        hideError() {
+          elError.hidden = true;
+        },
+      };
+
+      function escapeHtml(str) {
+        return str
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      SpeechController.init();
+    })();
+  </script>
+</body>
+</html>
